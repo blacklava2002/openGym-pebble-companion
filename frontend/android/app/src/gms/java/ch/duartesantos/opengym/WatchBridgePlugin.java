@@ -59,7 +59,7 @@ import org.json.JSONObject;
  * with the openGym app is there, the page then adds its cut-down snapshot (`garmin`) to each
  * sendSnapshot, and the Garmin's events land in the same queue file.
  *
- *   status()             { supported, activated, paired, installed, reachable, garmin }
+ *   status()             { supported, activated, paired, installed, reachable, garmin, pebble }
  *   sendSnapshot({json, garmin?}) { sent }
  *   drain()              { events }
  *   ack({ids})
@@ -101,6 +101,7 @@ public class WatchBridgePlugin extends Plugin {
     public void load() {
         live = this;
         GarminLink.get(getContext());
+        PebbleLink.get(getContext());
         try {
             capListener = info -> { wearNodesAt = 0; notifyListeners("watchState", new JSObject().put("installed", !info.getNodes().isEmpty())); };
             Wearable.getCapabilityClient(getContext()).addListener(capListener, CAPABILITY_WEAR);
@@ -157,6 +158,15 @@ public class WatchBridgePlugin extends Plugin {
             out.put("installed", installed || garmin);
             out.put("reachable", reachable || g.anyReachable());
             out.put("garmin", garmin);
+            // A Pebble whose openGym app has talked to this phone counts the same way (PebbleLink, docs/PEBBLE.md).
+            PebbleLink pb = PebbleLink.get(getContext());
+            if (pb.installed()) {
+                out.put("supported", true);
+                out.put("paired", true);
+                out.put("installed", true);
+                if (pb.reachable()) out.put("reachable", true);
+            }
+            out.put("pebble", pb.installed());
             call.resolve(out);
         });
     }
@@ -174,7 +184,9 @@ public class WatchBridgePlugin extends Plugin {
         if (json == null) { call.reject("json is required"); return; }
         // The Garmin's cut-down snapshot (lib/garmin-snapshot.js), when the page made one.
         String garmin = call.getString("garmin");
-        boolean garminSent = garmin != null && GarminLink.get(getContext()).send(garmin);
+        // The Pebble's brain takes the full snapshot (PebbleLink): sent on when its watch app is open.
+        boolean garminSent = (garmin != null && GarminLink.get(getContext()).send(garmin))
+            | PebbleLink.get(getContext()).send(json);
         try {
             PutDataMapRequest req = PutDataMapRequest.create(SNAPSHOT);
             req.getDataMap().putString("snapshot", json);
@@ -269,6 +281,8 @@ public class WatchBridgePlugin extends Plugin {
             } catch (Exception ignored) {}
             // A Garmin with the app shows its own "open openGym?" prompt.
             if (GarminLink.get(getContext()).open()) ok = true;
+            // A Pebble with the app opens it (it then says hello and gets the workout).
+            if (PebbleLink.get(getContext()).openApp()) ok = true;
             call.resolve(new JSObject().put("ok", ok));
         });
     }

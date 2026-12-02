@@ -103,8 +103,8 @@ android {
     // source: in the APK and the Play build only, beside the Wear OS link. The F-Droid build's
     // WatchBridgePlugin answers "no Garmin" too (docs/GARMIN.md, "Licence and builds").
     sourceSets {
-        sideload.java.srcDirs += ['src/gms/java', 'src/ciq/java']
-        play.java.srcDirs += ['src/gms/java', 'src/ciq/java']
+        sideload.java.srcDirs += ['src/gms/java', 'src/ciq/java', 'src/pebble/java']
+        play.java.srcDirs += ['src/gms/java', 'src/ciq/java', 'src/pebble/java']
         // openGym Offline answers "no watch, no Garmin, no packs, no updater" like F-Droid.
         offline.java.srcDirs += ['src/fdroid/java']
     }

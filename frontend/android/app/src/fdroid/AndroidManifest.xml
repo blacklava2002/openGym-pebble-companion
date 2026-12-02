@@ -6,6 +6,7 @@
     xmlns:tools="http://schemas.android.com/tools">
     <application>
         <service android:name=".WatchListenerService" tools:node="remove" />
+        <receiver android:name=".PebbleReceiver" tools:node="remove" />
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" tools:node="remove" />
     </application>
 </manifest>

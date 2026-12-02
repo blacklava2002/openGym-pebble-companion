@@ -334,6 +334,20 @@
             </intent-filter>
         </activity>
 
+        <!-- The Pebble watch app's messages, through the Pebble phone app (PebbleLink, src/pebble,
+             docs/PEBBLE.md), when they come addressed to openGym while it is not running. Only
+             messages for openGym's own Pebble app are read; every other is ignored. Not in the
+             F-Droid builds (removed in src/fdroid and src/offline). -->
+        <receiver
+            android:name=".PebbleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.getpebble.action.app.RECEIVE" />
+                <action android:name="com.getpebble.action.app.RECEIVE_ACK" />
+                <action android:name="com.getpebble.action.app.RECEIVE_NACK" />
+            </intent-filter>
+        </receiver>
+
         <!-- Gym check-in scanner (@capacitor-mlkit/barcode-scanning): pre-fetch the ML Kit
              barcode model at install time so the first scan doesn't wait on a download. -->
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
@@ -433,6 +447,10 @@
     <!-- Whether the Health Connect app is there, on Android 13 and lower. -->
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- The Pebble phone app, which carries openGym's messages to the Pebble (PebbleLink). -->
+        <intent>
+            <action android:name="com.getpebble.action.app.SEND" />
+        </intent>
         <!-- "Film this set" (components/SetVideo.jsx): a file input with capture="environment"
              opens the camera app straight into video. Capacitor's file chooser asks the package
              manager for one first, and since Android 11 that answer is empty without this, so

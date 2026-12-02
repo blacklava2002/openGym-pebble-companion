@@ -1,0 +1,70 @@
+# The Pebble companion test build (docs/PEBBLE.md): on every push to the pebble-companion branch,
+# the JVM tests, the sideload debug APK (its own package, ch.duartesantos.opengym.test, so it
+# installs beside the real app) and a check that the F-Droid build still assembles without the
+# Pebble link. The APK goes to the "pebble-test" pre-release, replaced on each run, and to the
+# run's artifacts. Fork-only: not meant for openGym's own CI.
+name: Pebble test APK
+
+on:
+  push:
+    branches: [pebble-companion]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pebble-test-apk
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 26
+  FORCE_COLOR: '1'
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          add-job-summary: on-failure
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: frontend
+      - name: Phone bundle + cap sync
+        run: npm run build:mobile
+        working-directory: frontend
+      - name: JVM unit tests, sideload debug APK, F-Droid build without the Pebble link
+        working-directory: frontend/android
+        run: ./gradlew --no-daemon testSideloadDebugUnitTest assembleSideloadDebug assembleFdroidDebug
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp frontend/android/app/build/outputs/apk/sideload/debug/*.apk out/opengym-pebble-test.apk
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: opengym-pebble-test-apk
+          path: out/opengym-pebble-test.apk
+          retention-days: 14
+          if-no-files-found: error
+      - name: Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete pebble-test --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create pebble-test out/opengym-pebble-test.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Pebble companion test build" \
+            --notes "Test build of openGym's Android app with the Pebble companion link, from ${GITHUB_SHA::7}. It installs beside the real openGym (package ch.duartesantos.opengym.test); sign in to your own server. Pair it with openGym Companion on the watch, from github.com/blacklava2002/openGym-pebble releases. See docs/PEBBLE.md."
