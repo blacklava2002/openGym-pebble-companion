@@ -334,19 +334,20 @@
             </intent-filter>
         </activity>
 
-        <!-- The Pebble watch app's messages, through the Pebble phone app (PebbleLink, src/pebble,
-             docs/PEBBLE.md), when they come addressed to openGym while it is not running. Only
-             messages for openGym's own Pebble app are read; every other is ignored. Not in the
-             F-Droid builds (removed in src/fdroid and src/offline). -->
-        <receiver
-            android:name=".PebbleReceiver"
-            android:exported="true">
+        <!-- The Pebble watch app's messages (PebbleKit Android 2): the Pebble phone app binds this
+             when openGym Companion opens on the watch (PebbleListenerService, src/pebble,
+             docs/PEBBLE.md). Exported because the Pebble app is another app; every call is checked
+             against the one Pebble app openGym trusts (PebbleTrust: its package and signing
+             certificate), the rest are refused. Not in the F-Droid builds (removed in src/fdroid
+             and src/offline). -->
+        <service
+            android:name=".PebbleListenerService"
+            android:exported="true"
+            tools:ignore="ExportedService">
             <intent-filter>
-                <action android:name="com.getpebble.action.app.RECEIVE" />
-                <action android:name="com.getpebble.action.app.RECEIVE_ACK" />
-                <action android:name="com.getpebble.action.app.RECEIVE_NACK" />
+                <action android:name="io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH" />
             </intent-filter>
-        </receiver>
+        </service>
 
         <!-- Gym check-in scanner (@capacitor-mlkit/barcode-scanning): pre-fetch the ML Kit
              barcode model at install time so the first scan doesn't wait on a download. -->
@@ -449,7 +450,7 @@
         <package android:name="com.google.android.apps.healthdata" />
         <!-- The Pebble phone app, which carries openGym's messages to the Pebble (PebbleLink). -->
         <intent>
-            <action android:name="com.getpebble.action.app.SEND" />
+            <action android:name="io.rebble.pebblekit2.SEND_DATA_TO_WATCH" />
         </intent>
         <!-- "Film this set" (components/SetVideo.jsx): a file input with capture="environment"
              opens the camera app straight into video. Capacitor's file chooser asks the package

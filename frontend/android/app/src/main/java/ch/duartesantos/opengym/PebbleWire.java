@@ -2,21 +2,19 @@ package ch.duartesantos.opengym;
 
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The Pebble's AppMessages as PebbleKit Android carries them (docs/PEBBLE.md): broadcasts between
- * the Pebble phone app and this one, the dictionary as JSON text ("msg_data"):
+ * The Pebble's AppMessages as PebbleKit Android 2 carries them (docs/PEBBLE.md): a bound service
+ * on each side (the Pebble phone app's and openGym's PebbleListenerService), one call each way
+ * ("UniversalRequestResponse"), a Bundle in and a Bundle back. The AppMessage dictionary is its key
+ * numbers to values; PebbleKit2 (src/pebble) turns it into the Bundle.
  *
- *   [{ "key": 10010, "type": "int", "length": 4, "value": 2 }, { "key": 10011, "type": "string", "length": 6, "value": "Squat" }]
- *
- * The same wire PebbleKit Android 4 writes (com.getpebble:pebblekit, PebbleDictionary.toJsonString),
- * written here so the app needs no library and no receiver that Android 14 refuses. The keys are the
- * watch app's message keys (its package.json), numbered from 10000 in that order by the Pebble SDK.
+ * The keys are the watch app's message keys (its package.json), numbered from 10000 in that order
+ * by the Pebble SDK.
  *
  * No Android here: the JVM tests run it.
  */
@@ -26,17 +24,34 @@ final class PebbleWire {
     /** The Pebble watch app's id (openGym-pebble, its companion build's package.json). */
     static final UUID APP_UUID = UUID.fromString("6f3d2a8e-5b1c-4e7a-9d42-0c8b7a51e3f9");
 
-    static final String ACTION_RECEIVE = "com.getpebble.action.app.RECEIVE";
-    static final String ACTION_RECEIVE_ACK = "com.getpebble.action.app.RECEIVE_ACK";
-    static final String ACTION_RECEIVE_NACK = "com.getpebble.action.app.RECEIVE_NACK";
-    static final String ACTION_SEND = "com.getpebble.action.app.SEND";
-    static final String ACTION_ACK = "com.getpebble.action.app.ACK";
-    static final String ACTION_NACK = "com.getpebble.action.app.NACK";
-    static final String ACTION_START = "com.getpebble.action.app.START";
-    static final String ACTION_CONNECTED = "com.getpebble.action.PEBBLE_CONNECTED";
-    static final String EXTRA_UUID = "uuid";
-    static final String EXTRA_TRANSACTION_ID = "transaction_id";
-    static final String EXTRA_MSG_DATA = "msg_data";
+    // PebbleKit Android 2 (io.rebble.pebblekit2, Apache-2.0): the names both apps agree on.
+    /** The Pebble phone app's service, bound to send to the watch. */
+    static final String INTENT_SEND_DATA = "io.rebble.pebblekit2.SEND_DATA_TO_WATCH";
+    /** openGym's service, bound by the Pebble phone app to bring what the watch sent. */
+    static final String INTENT_RECEIVE_DATA = "io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH";
+    static final String BINDER_REQUEST = "io.rebble.pebblekit2.common.UniversalRequestResponse";
+    static final String BINDER_CALLBACK = "io.rebble.pebblekit2.common.SendDataCallback";
+
+    static final String KEY_ACTION = "ACTION";
+    static final String KEY_WATCHAPP_UUID = "WATCHAPP_UUID";
+    static final String KEY_WATCHES_ID = "WATCHES_ID";
+    static final String KEY_WATCH_ID = "WATCH_ID";
+    static final String KEY_DATA_DICTIONARY = "DATA_DICTIONARY";
+    /** The transmission results (sending) and the receive result (receiving) share this key. */
+    static final String KEY_RESULTS = "TRANSMISSION_RESULTS";
+    static final String KEY_TYPE = "TYPE";
+
+    static final String ACTION_SEND_DATA_TO_WATCH = "SEND_DATA_TO_WATCH";
+    static final String ACTION_RECEIVE_DATA_FROM_WATCH = "ACTION_RECEIVE_DATA_FROM_WATCH";
+    static final String ACTION_APP_OPENED = "APP_OPENED";
+    static final String ACTION_APP_CLOSED = "APP_CLOSED";
+    static final String ACTION_START_APP = "START_APP";
+
+    static final String RESULT_ACK = "ACK";
+    static final String RESULT_NACK = "NACK";
+    static final String SENT_OK = "SUCCESS";
+    static final String SENT_OTHER_APP_OPEN = "FAILED_DIFFERENT_APP_OPEN";
+    static final String SENT_NOT_CONNECTED = "FAILED_WATCH_NOT_CONNECTED";
 
     /** The watch app's message keys, in its package.json's order (10000, 10001, ...). */
     static final String[] KEYS = {
@@ -59,62 +74,47 @@ final class PebbleWire {
     }
 
     /**
-     * A view (PebbleBrain.view: message key names to numbers and text) as msg_data. Numbers go as
-     * 32-bit ints (the watch reads int32), text as C strings: the terminating zero is sent along, so
-     * the watch has a proper C string whether or not the phone app adds one of its own.
+     * A view (PebbleBrain.view: message key names to numbers and text) as the AppMessage dictionary:
+     * key numbers to Integer (sent as Int32, the watch reads int32) or String. Text carries its
+     * terminating zero, so the watch has a proper C string whether or not the phone app adds one.
      */
-    static String encode(JSONObject view) {
-        JSONArray out = new JSONArray();
+    static Map<Integer, Object> toDictionary(JSONObject view) {
+        Map<Integer, Object> out = new LinkedHashMap<>();
         Iterator<String> it = view.keys();
         while (it.hasNext()) {
             String name = it.next();
             Integer key = NUMBER.get(name);
             if (key == null) continue;
             Object v = view.opt(name);
-            try {
-                JSONObject t = new JSONObject();
-                t.put("key", key);
-                if (v instanceof Number) {
-                    long n = Math.round(((Number) v).doubleValue());
-                    t.put("type", "int");
-                    t.put("length", 4);
-                    t.put("value", (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, n)));
-                } else if (v instanceof Boolean) {
-                    t.put("type", "int");
-                    t.put("length", 4);
-                    t.put("value", Boolean.TRUE.equals(v) ? 1 : 0);
-                } else if (v instanceof String) {
-                    String s = (String) v + "\0";
-                    t.put("type", "string");
-                    t.put("length", s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
-                    t.put("value", s);
-                } else continue;
-                out.put(t);
-            } catch (JSONException ignored) {}
+            if (v instanceof Number) {
+                long n = Math.round(((Number) v).doubleValue());
+                out.put(key, (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, n)));
+            } else if (v instanceof Boolean) {
+                out.put(key, Boolean.TRUE.equals(v) ? 1 : 0);
+            } else if (v instanceof String) {
+                out.put(key, (String) v + "\0");
+            }
         }
-        return out.toString();
+        return out;
     }
 
-    /** msg_data from the watch as message key names to values (Integer or String); null when it is not one. */
-    static Map<String, Object> decode(String json) {
-        if (json == null || json.isEmpty()) return null;
-        JSONArray a;
-        try { a = new JSONArray(json); } catch (JSONException e) { return null; }
+    /**
+     * The watch's dictionary (key numbers to Long, from any integer type, or String) as message key
+     * names to Integer or String; keys that are not the watch app's are left out.
+     */
+    static Map<String, Object> fromDictionary(Map<Integer, Object> dict) {
         Map<String, Object> out = new HashMap<>();
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject t = a.optJSONObject(i);
-            if (t == null) continue;
-            String name = keyName(t.optInt("key", -1));
+        if (dict == null) return out;
+        for (Map.Entry<Integer, Object> e : dict.entrySet()) {
+            String name = e.getKey() == null ? null : keyName(e.getKey());
             if (name == null) continue;
-            String type = t.optString("type", "");
-            Object v = t.opt("value");
-            if ("string".equals(type)) {
-                String s = v == null ? "" : String.valueOf(v);
+            Object v = e.getValue();
+            if (v instanceof String) {
+                String s = (String) v;
                 int z = s.indexOf('\0');
                 out.put(name, z >= 0 ? s.substring(0, z) : s);
-            } else if ("int".equals(type) || "uint".equals(type)) {
-                if (v instanceof Number) out.put(name, ((Number) v).intValue());
-                else try { out.put(name, Integer.parseInt(String.valueOf(v))); } catch (NumberFormatException ignored) {}
+            } else if (v instanceof Number) {
+                out.put(name, ((Number) v).intValue());
             }
         }
         return out;

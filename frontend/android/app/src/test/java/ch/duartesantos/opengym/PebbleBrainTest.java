@@ -282,22 +282,72 @@ public class PebbleBrainTest {
     @Test
     public void wireRoundTrip() throws Exception {
         JSONObject view = new JSONObject().put("SCREEN", 2).put("TITLE", "Squat").put("W", 13500).put("NOPE", 1);
-        JSONArray a = new JSONArray(PebbleWire.encode(view));
-        assertEquals(3, a.length());
-        Map<Integer, JSONObject> byKey = new HashMap<>();
-        for (int i = 0; i < a.length(); i++) byKey.put(a.getJSONObject(i).getInt("key"), a.getJSONObject(i));
-        assertEquals("int", byKey.get(10010).getString("type"));
-        assertEquals(4, byKey.get(10010).getInt("length"));
-        assertEquals(2, byKey.get(10010).getInt("value"));
-        assertEquals("Squat\0", byKey.get(10011).getString("value"));
-        assertEquals(6, byKey.get(10011).getInt("length"));
-        String fromWatch = "[{\"key\":10000,\"type\":\"int\",\"length\":4,\"value\":3},{\"key\":10004,\"type\":\"string\",\"length\":6,\"value\":\"0:2:\\u0000\"},{\"key\":10005,\"type\":\"int\",\"length\":4,\"value\":13500}]";
-        Map<String, Object> m = PebbleWire.decode(fromWatch);
-        assertNotNull(m);
+        Map<Integer, Object> d = PebbleWire.toDictionary(view);
+        assertEquals(3, d.size());
+        assertEquals(2, d.get(10010));
+        assertEquals("Squat\0", d.get(10011));
+        assertEquals(13500, d.get(10005));
+        // From the watch: every integer type arrives as a Long.
+        Map<Integer, Object> fromWatch = new HashMap<>();
+        fromWatch.put(10000, 3L);
+        fromWatch.put(10004, "0:2:\0");
+        fromWatch.put(10005, 13500L);
+        fromWatch.put(99, 1L);
+        Map<String, Object> m = PebbleWire.fromDictionary(fromWatch);
+        assertEquals(3, m.size());
         assertEquals(3, m.get("ACTION"));
         assertEquals("0:2:", m.get("SKEY"));
         assertEquals(13500, m.get("W"));
-        assertNull(PebbleWire.decode("not json"));
+        assertTrue(PebbleWire.fromDictionary(null).isEmpty());
+    }
+
+    /** A package manager with two apps that can talk Pebble: the real one and a look-alike. */
+    private static final class FakePm implements PebbleTrust.Lookup {
+        final Map<String, String> certs = new HashMap<>();
+        final java.util.Set<String> pebble = new java.util.HashSet<>();
+        @Override public boolean isPebbleApp(String pkg) { return pebble.contains(pkg); }
+        @Override public String certificate(String pkg) { return certs.get(pkg); }
+        @Override public boolean signedBy(String pkg, String cert) { return cert != null && cert.equals(certs.get(pkg)); }
+    }
+
+    @Test
+    public void onlyThePinnedPebbleAppIsHeard() {
+        FakePm pm = new FakePm();
+        pm.pebble.add("coredevices.pebble");
+        pm.certs.put("coredevices.pebble", "aa");
+        pm.certs.put("evil.app", "bb");
+        PebbleTrust.Pin none = new PebbleTrust.Pin(null, null);
+
+        // Not a Pebble app: refused, nothing pinned.
+        PebbleTrust.Verdict v = PebbleTrust.check(none, new String[] { "evil.app" }, pm);
+        assertFalse(v.ok);
+        // The Pebble app: accepted and pinned with its certificate.
+        v = PebbleTrust.check(none, new String[] { "coredevices.pebble" }, pm);
+        assertTrue(v.ok);
+        assertTrue(v.pinnedNow);
+        assertEquals("coredevices.pebble", v.pin.pkg);
+        assertEquals("aa", v.pin.cert);
+        PebbleTrust.Pin pin = v.pin;
+
+        // Then: the same app again, without pinning anew.
+        v = PebbleTrust.check(pin, new String[] { "coredevices.pebble" }, pm);
+        assertTrue(v.ok);
+        assertFalse(v.pinnedNow);
+        // A second Pebble app (or one pretending to be): refused.
+        pm.pebble.add("evil.app");
+        assertFalse(PebbleTrust.check(pin, new String[] { "evil.app" }, pm).ok);
+        // A look-alike installed under the real name with another key: refused, and not sent to.
+        pm.certs.put("coredevices.pebble", "cc");
+        assertFalse(PebbleTrust.check(pin, new String[] { "coredevices.pebble" }, pm).ok);
+        assertNull(PebbleTrust.target(pin, new String[] { "coredevices.pebble" }, pm));
+        pm.certs.put("coredevices.pebble", "aa");
+        assertEquals("coredevices.pebble", PebbleTrust.target(pin, new String[] { "coredevices.pebble", "evil.app" }, pm));
+
+        // No caller, or a shared uid before anything is pinned: refused.
+        assertFalse(PebbleTrust.check(none, null, pm).ok);
+        assertFalse(PebbleTrust.check(none, new String[] { "coredevices.pebble", "evil.app" }, pm).ok);
+        // Nothing pinned and two Pebble apps installed: nothing sent until one talks.
+        assertNull(PebbleTrust.target(none, new String[] { "coredevices.pebble", "evil.app" }, pm));
     }
 
     @Test

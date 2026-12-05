@@ -1,4 +1,4 @@
-# The Pebble companion test build (docs/PEBBLE.md): on every push to the pebble-companion branch,
+# The Pebble companion test build (docs/PEBBLE.md): on every push to a pebble* branch,
 # the JVM tests, the sideload debug APK (its own package, ch.duartesantos.opengym.test, so it
 # installs beside the real app) and a check that the F-Droid build still assembles without the
 # Pebble link. The APK goes to the "pebble-test" pre-release, replaced on each run, and to the
@@ -7,7 +7,7 @@ name: Pebble test APK
 
 on:
   push:
-    branches: [pebble-companion]
+    branches: ['pebble*']
   workflow_dispatch:
 
 permissions:
@@ -67,4 +67,4 @@ jobs:
           gh release create pebble-test out/opengym-pebble-test.apk \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Pebble companion test build" \
-            --notes "Test build of openGym's Android app with the Pebble companion link, from ${GITHUB_SHA::7}. It installs beside the real openGym (package ch.duartesantos.opengym.test); sign in to your own server. Pair it with openGym Companion on the watch, from github.com/blacklava2002/openGym-pebble releases. See docs/PEBBLE.md."
+            --notes "Test build of openGym's Android app with the Pebble companion link, from ${GITHUB_SHA::7}. It installs beside the real openGym (package ch.duartesantos.opengym.test); sign in to your own server. Its watch app is openGym Companion, from github.com/blacklava2002/openGym-pebble. Talks to the Pebble app over PebbleKit Android 2, locked to that app. See docs/PEBBLE.md."
